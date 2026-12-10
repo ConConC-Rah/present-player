@@ -1,11 +1,8 @@
 {
   "songs": [
-    {
-      "id": "best-day-of-my-life",
-      "title": "Best Day of My Life",
-      "artist": "American Authors",
-      "url": "raw:best_day_of_my_life",
-      "color": "#FFB703"
-    }
+    { "id": "best-day-of-my-life", "title": "Best Day of My Life", "artist": "American Authors", "url": "raw:best_day_of_my_life", "color": "#FFB703" },
+    { "id": "green-green-grass", "title": "Green Green Grass", "artist": "George Ezra", "url": "raw:green_green_grass", "color": "#2A9D8F" },
+    { "id": "shake-it-off", "title": "Shake It Off", "artist": "Taylor Swift", "url": "raw:shake_it_off", "color": "#3A86FF" },
+    { "id": "boston", "title": "Boston", "artist": "Stella Lefty", "url": "raw:boston", "color": "#9B5DE5" }
   ]
 }
