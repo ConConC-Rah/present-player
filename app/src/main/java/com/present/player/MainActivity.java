@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
     static final int BG = 0xFF0E0B14, CARD = 0xFF1C1726, ACCENT = 0xFFFF5E8A, ACCENT2 = 0xFF7B2CBF, SUB = 0xFFA79FB5;
 
     static class Track {
-        String title, artist; int color; double[] notes; int seconds = 30;
+        String title, artist; int color; double[] notes; int seconds = 30; String uri;
         Track(String t, String a, int c, double... n) { title = t; artist = a; color = c; notes = n; }
     }
     static class Playlist { String name; int color; List<Track> tracks = new ArrayList<>(); Playlist(String n, int c) { name = n; color = c; } }
@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     final Set<Track> liked = new HashSet<>();
     List<Track> queue = new ArrayList<>();
     int qIndex = -1; boolean playing, shuffle, repeat; int posMs;
+    android.media.MediaPlayer mp; final Playlist imported = new Playlist("Imported Songs", 0xFF2A9D8F);
     AudioTrack audio; Thread audioThread; volatile boolean stopAudio;
     final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -47,7 +48,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(0xFF000000);
-        seed();
+        seed(); loadImported();
         root = new FrameLayout(this); root.setBackgroundColor(BG);
         LinearLayout main = new LinearLayout(this); main.setOrientation(LinearLayout.VERTICAL);
         ScrollView sv = new ScrollView(this);
@@ -134,7 +135,10 @@ public class MainActivity extends Activity {
     void home() {
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         TextView g = text(h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", 26, Color.WHITE, true);
-        content.addView(g);
+        LinearLayout top = new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(g, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageButton gear = icon(android.R.drawable.ic_menu_manage, Color.WHITE, 36); gear.setOnClickListener(v -> settings());
+        top.addView(gear); content.addView(top);
         GridLayout grid = new GridLayout(this); grid.setColumnCount(2); grid.setPadding(0, dp(14), 0, 0);
         for (int i = 0; i < 6; i++) {
             Playlist p = playlists.get(i);
@@ -187,7 +191,8 @@ public class MainActivity extends Activity {
                 results.addView(grid);
             } else {
                 List<Track> hits = new ArrayList<>();
-                for (Track t : all) if (t.title.toLowerCase().contains(q) || t.artist.toLowerCase().contains(q)) hits.add(t);
+                List<Track> pool = new ArrayList<>(all); pool.addAll(imported.tracks);
+                for (Track t : pool) if (t.title.toLowerCase().contains(q) || t.artist.toLowerCase().contains(q)) hits.add(t);
                 if (hits.isEmpty()) { TextView n = text("No results for \"" + q + "\"", 14, SUB, false); n.setPadding(0, dp(20), 0, 0); results.addView(n); }
                 for (Track t : hits) results.addView(trackRow(t, hits));
             }
@@ -203,7 +208,7 @@ public class MainActivity extends Activity {
     void library() {
         content.addView(text("Your Library", 26, Color.WHITE, true));
         Playlist likedP = new Playlist("Liked Songs", ACCENT2); likedP.tracks.addAll(liked);
-        List<Playlist> list = new ArrayList<>(); list.add(likedP); list.addAll(playlists);
+        List<Playlist> list = new ArrayList<>(); list.add(likedP); list.add(imported); list.addAll(playlists);
         for (Playlist p : list) {
             LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(8), 0, dp(8));
             row.addView(art(p.color, 60, 4));
@@ -343,7 +348,8 @@ public class MainActivity extends Activity {
     final Runnable tick = new Runnable() { public void run() {
         Track t = current();
         if (t != null) {
-            if (playing) { posMs += 200; if (posMs >= t.seconds * 1000) next(false); }
+            if (t.uri != null) { if (mp != null && mp.isPlaying()) posMs = mp.getCurrentPosition(); }
+            else if (playing) { posMs += 200; if (posMs >= t.seconds * 1000) next(false); }
             int p = (int) (1000L * posMs / (t.seconds * 1000)); miniProg.setProgress(p);
             if (fullPlayer != null) { fullSeek.setProgress(p); fullPos.setText(fmt(posMs)); fullDur.setText(fmt(t.seconds * 1000)); }
         }
@@ -352,6 +358,7 @@ public class MainActivity extends Activity {
     String fmt(int ms) { int s = ms / 1000; return s / 60 + ":" + String.format("%02d", s % 60); }
 
     void stopAudio() {
+        if (mp != null) { try { mp.release(); } catch (Exception ignored) {} mp = null; }
         stopAudio = true;
         if (audioThread != null) { try { audioThread.join(300); } catch (InterruptedException ignored) {} }
         if (audio != null) { try { audio.stop(); } catch (Exception ignored) {} audio.release(); audio = null; }
@@ -359,6 +366,17 @@ public class MainActivity extends Activity {
     void restartAudio() {
         stopAudio(); if (!playing || current() == null) return;
         final Track t = current(); final int startMs = posMs; final int rate = 22050;
+        if (t.uri != null) {
+            final android.media.MediaPlayer m = new android.media.MediaPlayer(); mp = m;
+            try {
+                if (t.uri.startsWith("http")) m.setDataSource(t.uri); else m.setDataSource(this, android.net.Uri.parse(t.uri));
+                m.setOnPreparedListener(x -> { if (mp != m) return; t.seconds = Math.max(1, m.getDuration() / 1000); m.seekTo(startMs); if (playing) m.start(); });
+                m.setOnCompletionListener(x -> { if (mp == m) next(false); });
+                m.setOnErrorListener((x, w, e) -> { Toast.makeText(this, "Can't play this song", Toast.LENGTH_SHORT).show(); return true; });
+                m.prepareAsync();
+            } catch (Exception e) { Toast.makeText(this, "Can't open: " + e.getMessage(), Toast.LENGTH_SHORT).show(); }
+            return;
+        }
         int buf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         audio = new AudioTrack(android.media.AudioManager.STREAM_MUSIC, rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, buf * 2, AudioTrack.MODE_STREAM);
         final AudioTrack a = audio; stopAudio = false; a.play();
@@ -376,6 +394,136 @@ public class MainActivity extends Activity {
             }
         });
         audioThread.start();
+    }
+
+    // ---------- Settings / import / free music ----------
+    static final int REQ_IMPORT = 42;
+    void settings() {
+        content.removeAllViews();
+        ImageButton back = icon(android.R.drawable.ic_media_rew, Color.WHITE, 32); back.setOnClickListener(v -> showTab("home")); content.addView(back);
+        content.addView(text("Settings", 26, Color.WHITE, true));
+        content.addView(settingRow("Import songs from this phone", "Choose MP3, M4A, WAV, OGG or FLAC files", () -> {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(android.content.Intent.CATEGORY_OPENABLE); i.setType("audio/*");
+            i.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(i, REQ_IMPORT);
+        }));
+        content.addView(settingRow("Browse free music", "Stream free music from the Internet Archive", this::freeMusic));
+        content.addView(settingRow("Imported songs (" + imported.tracks.size() + ")", "Open your imported songs", () -> openPlaylist(imported)));
+        content.addView(settingRow("Clear imported songs", "Remove them from the app (your files are not deleted)", () -> {
+            imported.tracks.clear(); saveImported(); Toast.makeText(this, "Cleared", Toast.LENGTH_SHORT).show(); settings(); }));
+    }
+    View settingRow(String title, String sub, Runnable r) {
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL); row.setBackground(round(CARD, 8));
+        row.setPadding(dp(16), dp(14), dp(16), dp(14));
+        row.addView(text(title, 16, Color.WHITE, true)); row.addView(text(sub, 12, SUB, false));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(12); row.setLayoutParams(lp);
+        row.setOnClickListener(v -> r.run()); return row;
+    }
+    @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_IMPORT || res != RESULT_OK || data == null) return;
+        List<android.net.Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        for (android.net.Uri u : uris) {
+            try { getContentResolver().takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+            String name = "Imported song";
+            try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst()) name = c.getString(0);
+            } catch (Exception ignored) {}
+            imported.tracks.add(makeTrack(name.replaceAll("\\.[A-Za-z0-9]+$", ""), "On this phone", u.toString()));
+        }
+        saveImported();
+        Toast.makeText(this, "Imported " + uris.size() + " song(s)", Toast.LENGTH_SHORT).show();
+        openPlaylist(imported);
+    }
+    Track makeTrack(String title, String artist, String uri) {
+        Track t = new Track(title, artist, 0xFF000000 | (title.hashCode() & 0x7F7F7F) | 0x404040); t.uri = uri; return t;
+    }
+    void saveImported() {
+        org.json.JSONArray a = new org.json.JSONArray();
+        try { for (Track t : imported.tracks) a.put(new org.json.JSONObject().put("t", t.title).put("a", t.artist).put("u", t.uri)); } catch (Exception ignored) {}
+        getSharedPreferences("pp", MODE_PRIVATE).edit().putString("imported", a.toString()).apply();
+    }
+    void loadImported() {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(getSharedPreferences("pp", MODE_PRIVATE).getString("imported", "[]"));
+            for (int i = 0; i < a.length(); i++) { org.json.JSONObject o = a.getJSONObject(i); imported.tracks.add(makeTrack(o.getString("t"), o.getString("a"), o.getString("u"))); }
+        } catch (Exception ignored) {}
+    }
+
+    void freeMusic() {
+        content.removeAllViews();
+        ImageButton back = icon(android.R.drawable.ic_media_rew, Color.WHITE, 32); back.setOnClickListener(v -> settings()); content.addView(back);
+        content.addView(text("Free Music", 26, Color.WHITE, true));
+        TextView note = text("Free, legal music from the Internet Archive (archive.org).", 12, SUB, false); note.setSingleLine(false); content.addView(note);
+        EditText e = new EditText(this); e.setHint("Search: jazz, piano, lofi, rock..."); e.setHintTextColor(0xFF555555);
+        e.setTextColor(Color.BLACK); e.setBackground(round(Color.WHITE, 6)); e.setPadding(dp(14), dp(12), dp(14), dp(12)); e.setSingleLine(true);
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(12); content.addView(e, lp);
+        LinearLayout results = new LinearLayout(this); results.setOrientation(LinearLayout.VERTICAL); content.addView(results);
+        Runnable go = () -> archiveSearch(e.getText().toString().trim(), results);
+        e.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
+        archiveSearch("", results);
+    }
+    String httpGet(String url) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setRequestProperty("User-Agent", "PresentPlayer/1.0");
+        try (java.io.InputStream in = c.getInputStream()) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n); return o.toString("UTF-8");
+        }
+    }
+    void archiveSearch(String q, LinearLayout results) {
+        results.removeAllViews(); TextView load = text("Loading...", 14, SUB, false); load.setPadding(0, dp(16), 0, 0); results.addView(load);
+        new Thread(() -> {
+            try {
+                String query = (q.isEmpty() ? "" : "(" + q + ") AND ") + "mediatype:audio AND collection:(opensource_audio OR netlabels)";
+                String url = "https://archive.org/advancedsearch.php?q=" + java.net.URLEncoder.encode(query, "UTF-8")
+                        + "&fl[]=identifier&fl[]=title&fl[]=creator&rows=30&sort[]=downloads+desc&output=json";
+                org.json.JSONArray docs = new org.json.JSONObject(httpGet(url)).getJSONObject("response").getJSONArray("docs");
+                ui.post(() -> {
+                    results.removeAllViews();
+                    if (docs.length() == 0) results.addView(text("No results", 14, SUB, false));
+                    for (int i = 0; i < docs.length(); i++) {
+                        org.json.JSONObject d = docs.optJSONObject(i);
+                        String id = d.optString("identifier"), title = d.optString("title", id), by = str(d.opt("creator"));
+                        LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(7), 0, dp(7));
+                        row.addView(art(0xFF000000 | (id.hashCode() & 0x7F7F7F) | 0x404040, 48, 4));
+                        LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL); tx.setPadding(dp(12), 0, 0, 0);
+                        tx.addView(text(title, 15, Color.WHITE, false)); tx.addView(text("Album • " + by, 12, SUB, false));
+                        row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+                        row.setOnClickListener(v -> archiveAlbum(id, title, by));
+                        results.addView(row);
+                    }
+                });
+            } catch (Exception ex) { ui.post(() -> { results.removeAllViews(); TextView t = text("Couldn't connect. Check your internet.", 14, SUB, false); results.addView(t); }); }
+        }).start();
+    }
+    String str(Object o) { if (o instanceof org.json.JSONArray) return ((org.json.JSONArray) o).optString(0, "Unknown artist"); return o == null ? "Unknown artist" : o.toString(); }
+    void archiveAlbum(String id, String title, String by) {
+        Toast.makeText(this, "Loading " + title + "...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                org.json.JSONArray files = new org.json.JSONObject(httpGet("https://archive.org/metadata/" + id)).getJSONArray("files");
+                Playlist p = new Playlist(title, 0xFF000000 | (id.hashCode() & 0x7F7F7F) | 0x404040);
+                for (int i = 0; i < files.length(); i++) {
+                    org.json.JSONObject f = files.getJSONObject(i); String name = f.optString("name");
+                    if (!name.toLowerCase().endsWith(".mp3")) continue;
+                    String tt = f.optString("title", name.replaceAll("\\.mp3$", ""));
+                    p.tracks.add(makeTrack(tt, f.optString("creator", by),
+                            "https://archive.org/download/" + id + "/" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20").replace("%2F", "/")));
+                }
+                ui.post(() -> { if (p.tracks.isEmpty()) Toast.makeText(this, "No playable MP3s in this album", Toast.LENGTH_SHORT).show(); else openPlaylistWithSave(p); });
+            } catch (Exception ex) { ui.post(() -> Toast.makeText(this, "Couldn't load album", Toast.LENGTH_SHORT).show()); }
+        }).start();
+    }
+    void openPlaylistWithSave(Playlist p) {
+        openPlaylist(p);
+        TextView save = text("+ Save all to Imported Songs", 14, ACCENT, true); save.setPadding(0, dp(12), 0, dp(4));
+        save.setOnClickListener(v -> { imported.tracks.addAll(p.tracks); saveImported(); Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show(); });
+        content.addView(save, 4);
     }
     @Override protected void onDestroy() { stopAudio(); ui.removeCallbacksAndMessages(null); super.onDestroy(); }
 }
