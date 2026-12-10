@@ -149,6 +149,13 @@ public class MainActivity extends Activity {
             tile.setOnClickListener(v -> openPlaylist(p)); grid.addView(tile);
         }
         content.addView(grid);
+        header("Free music");
+        EditText fe = new EditText(this); fe.setHint("Search free music: jazz, lofi, rock..."); fe.setHintTextColor(0xFF555555);
+        fe.setTextColor(Color.BLACK); fe.setBackground(round(Color.WHITE, 6)); fe.setPadding(dp(14), dp(12), dp(14), dp(12)); fe.setSingleLine(true);
+        fe.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH); content.addView(fe);
+        LinearLayout freeRes = new LinearLayout(this); freeRes.setOrientation(LinearLayout.VERTICAL); content.addView(freeRes);
+        fe.setOnEditorActionListener((v, id, ev) -> { archiveSearch(fe.getText().toString().trim(), freeRes, 30); return true; });
+        archiveSearch("", freeRes, 6);
         header("Made for you"); content.addView(carousel(playlists));
         header("Recently played");
         List<Playlist> singles = new ArrayList<>();
@@ -475,13 +482,14 @@ public class MainActivity extends Activity {
             while ((n = in.read(b)) > 0) o.write(b, 0, n); return o.toString("UTF-8");
         }
     }
-    void archiveSearch(String q, LinearLayout results) {
+    void archiveSearch(String q, LinearLayout results) { archiveSearch(q, results, 30); }
+    void archiveSearch(String q, LinearLayout results, int rows) {
         results.removeAllViews(); TextView load = text("Loading...", 14, SUB, false); load.setPadding(0, dp(16), 0, 0); results.addView(load);
         new Thread(() -> {
             try {
                 String query = (q.isEmpty() ? "" : "(" + q + ") AND ") + "mediatype:audio AND collection:(opensource_audio OR netlabels)";
                 String url = "https://archive.org/advancedsearch.php?q=" + java.net.URLEncoder.encode(query, "UTF-8")
-                        + "&fl[]=identifier&fl[]=title&fl[]=creator&rows=30&sort[]=downloads+desc&output=json";
+                        + "&fl[]=identifier&fl[]=title&fl[]=creator&rows=" + rows + "&sort[]=downloads+desc&output=json";
                 org.json.JSONArray docs = new org.json.JSONObject(httpGet(url)).getJSONObject("response").getJSONArray("docs");
                 ui.post(() -> {
                     results.removeAllViews();
