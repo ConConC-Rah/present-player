@@ -1,0 +1,11 @@
+{
+  "songs": [
+    {
+      "id": "best-day-of-my-life",
+      "title": "Best Day of My Life",
+      "artist": "American Authors",
+      "url": "raw:best_day_of_my_life",
+      "color": "#FFB703"
+    }
+  ]
+}
