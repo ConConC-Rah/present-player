@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     List<Track> queue = new ArrayList<>();
     int qIndex = -1; boolean playing, shuffle, repeat; int posMs;
     android.media.MediaPlayer mp; final Playlist imported = new Playlist("Imported Songs", 0xFF2A9D8F);
+    final Playlist soundLib = new Playlist("Present Sound Library", 0xFFFF5E8A);
     AudioTrack audio; Thread audioThread; volatile boolean stopAudio;
     final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -48,7 +49,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(0xFF000000);
-        seed(); loadImported();
+        seed(); loadImported(); buildSoundLibrary();
         root = new FrameLayout(this); root.setBackgroundColor(BG);
         LinearLayout main = new LinearLayout(this); main.setOrientation(LinearLayout.VERTICAL);
         ScrollView sv = new ScrollView(this);
@@ -149,6 +150,8 @@ public class MainActivity extends Activity {
             tile.setOnClickListener(v -> openPlaylist(p)); grid.addView(tile);
         }
         content.addView(grid);
+        header("Present Sound Library");
+        for (Track t : soundLib.tracks) content.addView(trackRow(t, soundLib.tracks));
         header("Free music");
         EditText fe = new EditText(this); fe.setHint("Search free music: jazz, lofi, rock..."); fe.setHintTextColor(0xFF555555);
         fe.setTextColor(Color.BLACK); fe.setBackground(round(Color.WHITE, 6)); fe.setPadding(dp(14), dp(12), dp(14), dp(12)); fe.setSingleLine(true);
@@ -215,7 +218,7 @@ public class MainActivity extends Activity {
     void library() {
         content.addView(text("Your Library", 26, Color.WHITE, true));
         Playlist likedP = new Playlist("Liked Songs", ACCENT2); likedP.tracks.addAll(liked);
-        List<Playlist> list = new ArrayList<>(); list.add(likedP); list.add(imported); list.addAll(playlists);
+        List<Playlist> list = new ArrayList<>(); list.add(likedP); list.add(soundLib); list.add(imported); list.addAll(playlists);
         for (Playlist p : list) {
             LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(8), 0, dp(8));
             row.addView(art(p.color, 60, 4));
@@ -460,6 +463,14 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    void buildSoundLibrary() {
+        int[] ids = {R.raw.best_day_of_my_life};
+        String[][] meta = {{"Best Day of My Life", "American Authors"}};
+        for (int i = 0; i < ids.length; i++) {
+            Track t = makeTrack(meta[i][0], meta[i][1], "android.resource://" + getPackageName() + "/" + ids[i]);
+            t.color = 0xFFFFB703; soundLib.tracks.add(t);
+        }
+    }
     void freeMusic() {
         content.removeAllViews();
         ImageButton back = icon(android.R.drawable.ic_media_rew, Color.WHITE, 32); back.setOnClickListener(v -> settings()); content.addView(back);

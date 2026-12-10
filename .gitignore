@@ -2,3 +2,5 @@ local.properties
 .gradle/
 build/
 app/build/
+app/src/main/res/raw/*.mp3
+PresentPlayer.apk
